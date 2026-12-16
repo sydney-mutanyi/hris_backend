@@ -1,0 +1,60 @@
+# Production stack. See DEPLOYMENT.md.
+# GitHub Actions builds the app image here and the web image in the hris_frontend
+# repository; the scripts in deploy/ start them on the server.
+name: hris
+
+x-app: &app
+  image: ${HRIS_APP_IMAGE:-hris-app:latest}
+  env_file: ${APP_ENV_FILE:-.env.prod}
+  dns:
+    - 8.8.8.8
+    - 1.1.1.1
+  volumes:
+    - documents:/app/storage/app
+  restart: unless-stopped
+  depends_on:
+    mysql:
+      condition: service_healthy
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-hris}
+      MYSQL_USER: ${DB_USERNAME:-hris}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD}
+    volumes:
+      - database:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+    restart: unless-stopped
+
+  app:
+    <<: *app
+    build:
+      context: .
+      dockerfile: Dockerfile.prod
+
+  queue:
+    <<: *app
+    command: php artisan queue:work --tries=3 --backoff=30 --max-time=3600
+
+  scheduler:
+    <<: *app
+    command: php artisan schedule:work
+
+  web:
+    image: ${HRIS_WEB_IMAGE:-hris-web:latest}
+    ports:
+      - "${HTTP_BIND:-127.0.0.1:8095}:80"
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  database:
+  documents:
