@@ -14,7 +14,7 @@ fi
 . deploy/common.sh
 docker_login
 
-compose pull web
+compose pull --policy missing web
 compose up -d --no-build --no-deps web
 wait_until_up
 
